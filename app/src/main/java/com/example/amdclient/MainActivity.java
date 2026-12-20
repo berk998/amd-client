@@ -22,6 +22,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -57,6 +58,7 @@ public class MainActivity extends AppCompatActivity {
     private ScrollView scheduleContainer, diagContainer;
     private LinearLayout scheduleList;
     private TextView diagText;
+    private EditText rulesUrl;
     private SharedPreferences sp;
     private int blocked = 0;
     private int tab = TAB_SITE;
@@ -76,6 +78,8 @@ public class MainActivity extends AppCompatActivity {
         diagContainer = findViewById(R.id.diag_container);
         scheduleList = findViewById(R.id.schedule_list);
         diagText = findViewById(R.id.diag_text);
+        rulesUrl = findViewById(R.id.rules_url);
+        rulesUrl.setText(Rules.url(this));
 
         web = new WebView(this);
         web.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -238,6 +242,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void reloadRules() {
+        String u = rulesUrl.getText().toString().trim();
+        if (!u.isEmpty()) sp.edit().putString(Rules.KEY_RULES_URL, u).apply();
         Toast.makeText(this, "Обновляем правила…", Toast.LENGTH_SHORT).show();
         Rules.fetchAsync(this, () -> runOnUiThread(() -> {
             applyPatch();
@@ -318,7 +324,8 @@ public class MainActivity extends AppCompatActivity {
         String err = sp.getString(EpisodeWorker.KEY_ERROR, "");
         if (err == null) err = "";
         String rulesErr = r.error == null ? "" : r.error;
-        diagText.setText("Правила: v" + r.version + " от " + r.updated
+        diagText.setText("Адрес правил: " + Rules.url(this)
+                + "\nПравила: v" + r.version + " от " + r.updated
                 + "\nЗаблокировано запросов за сеанс: " + blocked
                 + "\nВыбрано тайтлов: " + sp.getStringSet(EpisodeWorker.KEY_FOLLOWED, new HashSet<>()).size()
                 + "\nПоследняя проверка: " + lastText

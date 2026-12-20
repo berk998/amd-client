@@ -17,8 +17,15 @@ import java.util.concurrent.Executors;
 
 /** Блокирующие и парсинг-правила. Обновляются удалённо без пересборки APK. */
 public final class Rules {
-    public static final String REMOTE_URL =
-            "https://raw.githubusercontent.com/verz097/amd-client/main/config/rules.json";
+    // Публичный файл: GitHub отдаёт репозиторий только с авторизацией, приложение её не имеет.
+    public static final String REMOTE_URL = "https://files.catbox.moe/jz44ki.json";
+    public static final String KEY_RULES_URL = "rules_url";
+
+    public static String url(Context c) {
+        String u = c.getSharedPreferences(EpisodeWorker.PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_RULES_URL, REMOTE_URL);
+        return (u == null || u.trim().isEmpty()) ? REMOTE_URL : u.trim();
+    }
 
     private static final String DEFAULT_JSON = "{"
             + "\"version\":1,"
@@ -69,7 +76,7 @@ public final class Rules {
     public static void fetchAsync(Context c, Runnable done) {
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
-                HttpURLConnection con = (HttpURLConnection) new URL(REMOTE_URL).openConnection();
+                HttpURLConnection con = (HttpURLConnection) new URL(url(c)).openConnection();
                 con.setConnectTimeout(10000);
                 con.setReadTimeout(10000);
                 con.setRequestProperty("User-Agent", "AMDClient/0.1");

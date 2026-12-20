@@ -91,11 +91,26 @@
                 android:textColor="#e8eef8"
                 android:textSize="13sp" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#9fb2cf"
+                android:textSize="12sp"
+                android:text="Адрес правил (можно заменить):" />
+
+            <EditText
+                android:id="@+id/rules_url"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textUri"
+                android:textColor="#e8eef8"
+                android:textSize="12sp" />
+
             <Button
                 android:id="@+id/btn_reload_rules"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Обновить правила" />
+                android:text="Сохранить адрес и обновить правила" />
 
             <Button
                 android:id="@+id/btn_check_now"
