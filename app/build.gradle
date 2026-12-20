@@ -14,9 +14,24 @@ android {
         versionName '0.1.0'
     }
 
+    // Локальный ключ под proot (системный ~/.android/debug.keystore не читается Java 21).
+    // В CI файла нет — используется обычный debug-ключ раннера.
+    def localDebugKey = file('../debug.keystore')
+    signingConfigs {
+        if (localDebugKey.exists()) {
+            debug {
+                storeFile localDebugKey
+                storePassword 'android'
+                keyAlias 'AndroidDebugKey'
+                keyPassword 'android'
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix '.debug'
+            if (localDebugKey.exists()) signingConfig signingConfigs.debug
         }
         release {
             minifyEnabled false

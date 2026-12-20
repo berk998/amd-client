@@ -26,7 +26,19 @@
 3. Если сломался парсер расписания — править `app/src/main/java/.../ScheduleParser.java`, нужна новая сборка.
 
 ## Сборка
-CI: `.github/workflows/build-debug.yml` (кнопка workflow_dispatch или push в main).
-APK попадает в artifacts; положить его в `/sdcard/Download` и установить на телефоне.
+- GitHub Actions: `.github/workflows/build-debug.yml` (сейчас Actions у пользователя отключён —
+  включить в настройках GitHub, потом workflow заработает как есть).
+- Локально под proot: `./build-local.sh`. Подготовка один раз:
+  1. `sdkmanager --sdk_root=/opt/android-sdk 'platforms;android-35'`
+  2. aapt2 из кэша Gradle — x86_64, поэтому нужен qemu и amd64-sysroot:
+     `mkdir -p /tmp/x86root`, распаковать `libc6` и `libgcc-s1` (amd64, Debian)
+     в `/tmp/x86root`, сделать `/lib64/ld-linux-x86-64.so.2` ссылкой на
+     `/tmp/x86root/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2`.
+  3. `aapt2-qemu/aapt2` — скрипт с `exec /usr/bin/qemu-x86_64 -L /tmp/x86root <путь к aapt2 из кэша> "$@"`,
+     либо просто передать `-Pandroid.aapt2FromMavenOverride=...`.
+  4. `debug.keystore` (в .gitignore): сгенерировать keytool, т.к. системный
+     `~/.android/debug.keystore` старого формата не читается Java 21.
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Положить в `/sdcard/Download` и установить.
 В Android 13+ разрешить уведомления при первом запуске; для фонового опроса может понадобиться
 разрешить приложению фоновую работу в настройках Android (батарейные ограничения).

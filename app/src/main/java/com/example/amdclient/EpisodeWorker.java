@@ -74,7 +74,11 @@ public class EpisodeWorker extends Worker {
         Map<String, Integer> m = new HashMap<>();
         try {
             JSONObject o = new JSONObject(s);
-            for (String k : o.keys()) m.put(k, o.getInt(k));
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                m.put(k, o.getInt(k));
+            }
         } catch (Exception ignored) {
         }
         return m;
