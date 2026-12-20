@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#0b0e15">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <Button
+            android:id="@+id/btn_site"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/tab_site"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_schedule"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/tab_schedule"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_diag"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/tab_diag"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_back"
+            android:layout_width="48dp"
+            android:layout_height="wrap_content"
+            android:text="‹" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:max="100"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/web_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <ScrollView
+        android:id="@+id/schedule_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/schedule_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="8dp" />
+    </ScrollView>
+
+    <ScrollView
+        android:id="@+id/diag_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:id="@+id/diag_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#e8eef8"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_reload_rules"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Обновить правила" />
+
+            <Button
+                android:id="@+id/btn_check_now"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Проверить новые серии сейчас" />
+
+            <Button
+                android:id="@+id/btn_reset_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Сбросить состояние уведомлений" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

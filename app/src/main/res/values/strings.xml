@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">AMD Client</string>
+    <string name="tab_site">Сайт</string>
+    <string name="tab_schedule">Расписание</string>
+    <string name="tab_diag">Диагностика</string>
+    <string name="refresh">Обновить</string>
+    <string name="watch">Смотреть</string>
+</resources>

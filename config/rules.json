@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "updated": "2026-12-20",
+  "block": [
+    "cdn.adfinity.pro",
+    "yandex.ru/ads/",
+    "mc.yandex.ru",
+    "an.yandex.ru",
+    "yandex.st",
+    "aser.pro/ad.png",
+    "ads.adfox.ru",
+    "banners.adfox.ru",
+    "googleads.g.doubleclick.net",
+    "pagead2.googlesyndication.com"
+  ],
+  "hide": [
+    ".amd-adfree-banner",
+    ".adsbox",
+    ".ad-container",
+    ".ad-banner"
+  ],
+  "js": "(function(){var s=[\".amd-adfree-banner\",\".adsbox\",\".ad-container\",\".ad-banner\"];function c(){s.forEach(function(q){document.querySelectorAll(q).forEach(function(e){e.remove();});});}c();setInterval(c,2500);})();",
+  "scheduleUrl": "https://amd.online/raspisanie.html",
+  "pollMinutes": 15
+}
