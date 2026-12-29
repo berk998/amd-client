@@ -87,10 +87,10 @@ public class RulesTest {
         assertTrue(Rules.get(ctx).shouldBlock("https://new-tracker.example/ad.js"));
     }
 
-    /** Регрессия: java.nio.file.Files отсутствует на API 21–25, кэш не должен ронять приложение. */
+    /** Регрессия: java.nio.file.Files отсутствует на API < 26, кэш не должен ронять приложение. */
     @Test
-    @Config(sdk = 23)
-    public void loadCachedWorksOnApi23WithoutJavaNioFile() throws Exception {
+    @Config(sdk = 24)
+    public void loadCachedWorksOnApi24WithoutJavaNioFile() throws Exception {
         writeCache("{\"version\":7,\"scheduleUrl\":\"https://amd.online/raspisanie.html\"}");
         Rules.loadCached(ctx);
         assertEquals(7, Rules.get(ctx).version);

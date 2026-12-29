@@ -78,7 +78,8 @@ public final class PlayerGestureController implements View.OnTouchListener {
                     active = true;
                     brightness = side == SIDE_BRIGHTNESS ? currentBrightness(v) : -1f;
                     volume = side == SIDE_VOLUME ? currentVolume() : -1;
-                    lastX = e.getX();
+                    // Первый MOVE применяет весь накопленный dx — короткий свайп не теряется.
+                    lastX = startX;
                 }
                 float dx = e.getX() - lastX;
                 lastX = e.getX();

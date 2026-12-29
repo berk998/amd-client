@@ -17,6 +17,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAudioManager;
 
@@ -55,7 +56,7 @@ public class PlayerGestureControllerRobolectricTest {
     public void rightHorizontalSwipeChangesMusicVolume() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-        ShadowAudioManager shadow = (ShadowAudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        ShadowAudioManager shadow = Shadows.shadowOf(am);
         shadow.setStreamVolume(8);
         shadow.setStreamMaxVolume(16);
         View view = new View(activity);

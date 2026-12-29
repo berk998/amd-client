@@ -13,6 +13,7 @@ import com.example.amdclient.Notifications;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowNotificationManager;
 
@@ -22,7 +23,7 @@ public class NotificationsTest {
     private final Context ctx = ApplicationProvider.getApplicationContext();
 
     private ShadowNotificationManager notifications() {
-        return (ShadowNotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        return Shadows.shadowOf((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE));
     }
 
     @Test
