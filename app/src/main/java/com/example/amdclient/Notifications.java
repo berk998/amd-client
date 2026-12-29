@@ -24,14 +24,16 @@ public final class Notifications {
         }
     }
 
-    public static void post(Context c, String title, String text, String url) {
+    /** key — стабильный идентификатор тайтла: новая серия обновляет его уведомление, а не создаёт дубль. */
+    public static void post(Context c, String key, String title, String text, String url) {
         ensure(c);
         Intent i = new Intent(c, MainActivity.class);
         if (url != null) i.putExtra("url", url);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent pi = PendingIntent.getActivity(c, (int) (System.currentTimeMillis() % 100000), i, flags);
+        int id = key == null ? 1 : (key.hashCode() & 0x7fffffff);
+        PendingIntent pi = PendingIntent.getActivity(c, id, i, flags);
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title)
@@ -40,6 +42,6 @@ public final class Notifications {
                 .setAutoCancel(true)
                 .setContentIntent(pi);
         NotificationManager m = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (m != null) m.notify((int) (System.currentTimeMillis() % 100000), b.build());
+        if (m != null) m.notify(id, b.build());
     }
 }

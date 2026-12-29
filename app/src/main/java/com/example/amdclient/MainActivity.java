@@ -7,12 +7,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.format.DateUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -30,13 +37,18 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
+
+import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
@@ -49,12 +61,35 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends AppCompatActivity {
     private static final int TAB_SITE = 0, TAB_SCHEDULE = 1, TAB_DIAG = 2;
     private static final String WORK_NAME = "amd-episodes";
+    private static final String KEY_LAST_URL = "last_url";
+    private static final String KEY_LAST_TAB = "last_tab";
+
+    /** Сообщает нативному коду границы плеера в координатах WebView. */
+    private static final String PLAYER_RECT_JS =
+            "(function(){var s=['.player_blok','.frame_video_mod','video','.pmovie'];"
+            + "function r(){for(var i=0;i<s.length;i++){var e=document.querySelector(s[i]);"
+            + "if(e){var b=e.getBoundingClientRect();if(b.width>80&&b.height>80){"
+            + "window.amdPlayer.setRect(Math.round(b.left),Math.round(b.top),"
+            + "Math.round(b.right),Math.round(b.bottom));return;}}}"
+            + "window.amdPlayer.setRect(0,0,0,0);}"
+            + "r();if(!window.__amdRect){window.__amdRect=1;"
+            + "window.addEventListener('scroll',r,true);window.addEventListener('resize',r);"
+            + "new MutationObserver(function(){requestAnimationFrame(r);})"
+            + ".observe(document.documentElement,{childList:true,subtree:true});}})();";
 
     private WebView web;
     private FrameLayout webContainer;
+    private View topBar;
     private View fullscreenView;
+    private FrameLayout fullscreenRoot;
+    private PlayerHud webHud, fullscreenHud;
+    private PlayerGestureController webGestures, fullscreenGestures;
+    private boolean gestureInPlayer;
+    private int[] playerBounds;
+    private boolean immersive;
+    private boolean destroyed;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
-    private ProgressBar progress;
+    private ProgressBar progress, refreshSpinner;
     private ScrollView scheduleContainer, diagContainer;
     private LinearLayout scheduleList;
     private TextView diagText;
@@ -62,6 +97,12 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences sp;
     private int blocked = 0;
     private int tab = TAB_SITE;
+    private float touchStartX, touchStartY;
+    private boolean pageAtTop = true;
+    private boolean refreshArmed = false;
+    private boolean scrollChecked = false;
+    private static final java.util.concurrent.ExecutorService BG =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -73,7 +114,18 @@ public class MainActivity extends AppCompatActivity {
         Notifications.ensure(this);
 
         webContainer = findViewById(R.id.web_container);
+        topBar = findViewById(R.id.top_bar);
         progress = findViewById(R.id.progress);
+        refreshSpinner = findViewById(R.id.refresh_spinner);
+
+        // Android 15 рисует приложение под строкой состояния: отступаем шапку вниз.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(topBar, (v, insets) -> {
+            androidx.core.graphics.Insets bars =
+                    insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(v.getPaddingLeft(), bars.top + dp(4),
+                    v.getPaddingRight(), v.getPaddingBottom());
+            return insets;
+        });
         scheduleContainer = findViewById(R.id.schedule_container);
         diagContainer = findViewById(R.id.diag_container);
         scheduleList = findViewById(R.id.schedule_list);
@@ -85,6 +137,11 @@ public class MainActivity extends AppCompatActivity {
         web.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         webContainer.addView(web);
+        webHud = new PlayerHud(this);
+        webContainer.addView(webHud, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        webGestures = new PlayerGestureController(this, webHud);
+        web.addJavascriptInterface(new PlayerBridge(), "amdPlayer");
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -96,6 +153,76 @@ public class MainActivity extends AppCompatActivity {
         s.setDisplayZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        // Жесты в плеере (яркость слева, звук справа) + смахнуть сверху вниз для обновления.
+        web.setOnTouchListener((v, e) -> {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                gestureInPlayer = playerBounds != null && e.getX() >= playerBounds[0] - 8
+                        && e.getX() <= playerBounds[2] + 8
+                        && e.getY() >= playerBounds[1] - 8 && e.getY() <= playerBounds[3] + 8;
+                webGestures.onTouch(v, e);
+            } else if (gestureInPlayer) {
+                boolean handled = webGestures.onTouch(v, e);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    gestureInPlayer = false;
+                }
+                if (handled) return true;
+            }
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    touchStartX = e.getX();
+                    touchStartY = e.getY();
+                    refreshArmed = false;
+                    scrollChecked = false;
+                    refreshSpinner.setVisibility(View.GONE);
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - touchStartX;
+                    float dy = e.getY() - touchStartY;
+                    if (!scrollChecked && dy > dp(16)) {
+                        // Один запрос на жест, только когда палец пошёл вниз.
+                        scrollChecked = true;
+                        web.evaluateJavascript(
+                                "(window.scrollY||document.documentElement.scrollTop||0)", value -> {
+                                    String t = value == null ? "" : value.replace("\"", "").trim();
+                                    pageAtTop = t.isEmpty() || t.equals("0") || t.startsWith("0.");
+                                });
+                    }
+                    if (pageAtTop && dy > dp(110) && dy > Math.abs(dx) * 1.5f) {
+                        if (!refreshArmed) {
+                            refreshArmed = true;
+                            refreshSpinner.bringToFront();
+                            refreshSpinner.setVisibility(View.VISIBLE);
+                        }
+                    } else if (refreshArmed && dy < dp(70)) {
+                        refreshArmed = false;
+                        refreshSpinner.setVisibility(View.GONE);
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_UP: {
+                    if (refreshArmed && pageAtTop && web.getUrl() != null) {
+                        web.reload();
+                    } else {
+                        refreshSpinner.setVisibility(View.GONE);
+                    }
+                    refreshArmed = false;
+                    break;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    refreshArmed = false;
+                    refreshSpinner.setVisibility(View.GONE);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -122,13 +249,31 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
+                // Битый/поддельный сертификат не принимаем.
+                handler.cancel();
+            }
+
+            @Override
             public void onPageStarted(WebView v, String url, Bitmap favicon) {
-                progress.setVisibility(View.VISIBLE);
+                if (fullscreenView == null) progress.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError err) {
+                if (r != null && r.isForMainFrame()) {
+                    progress.setVisibility(View.GONE);
+                    refreshSpinner.setVisibility(View.GONE);
+                }
             }
 
             @Override
             public void onPageFinished(WebView v, String url) {
                 progress.setVisibility(View.GONE);
+                refreshSpinner.setVisibility(View.GONE);
+                if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                    sp.edit().putString(KEY_LAST_URL, url).apply();
+                }
                 applyPatch();
             }
         });
@@ -148,9 +293,21 @@ public class MainActivity extends AppCompatActivity {
                 }
                 fullscreenView = view;
                 fullscreenCallback = cb;
-                webContainer.addView(view, new FrameLayout.LayoutParams(
+                if (fullscreenRoot == null) {
+                    fullscreenRoot = new FrameLayout(MainActivity.this);
+                    fullscreenHud = new PlayerHud(MainActivity.this);
+                    fullscreenGestures = new PlayerGestureController(MainActivity.this, fullscreenHud);
+                    fullscreenRoot.setOnTouchListener(fullscreenGestures);
+                }
+                fullscreenRoot.removeAllViews();
+                fullscreenRoot.addView(view, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                fullscreenRoot.addView(fullscreenHud, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+                webContainer.addView(fullscreenRoot, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 view.bringToFront();
+                applyImmersive(true);
             }
 
             @Override
@@ -175,9 +332,18 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "Состояние сброшено", Toast.LENGTH_SHORT).show();
         });
 
+        // Последняя открытая страница (или ссылка из уведомления).
         String start = getIntent().getStringExtra("url");
-        if (start == null || start.isEmpty()) start = Rules.get(this).scheduleUrl;
+        int startTab = sp.getInt(KEY_LAST_TAB, TAB_SITE);
+        if (start == null || start.isEmpty()) {
+            start = sp.getString(KEY_LAST_URL, "");
+            if (start == null) start = "";
+        } else {
+            startTab = TAB_SITE;
+        }
+        if (start.isEmpty()) start = Rules.get(this).scheduleUrl;
         web.loadUrl(start);
+        showTab(startTab);
 
         scheduleEnqueued();
         updateDiag();
@@ -186,9 +352,14 @@ public class MainActivity extends AppCompatActivity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
         Rules.fetchAsync(this, () -> runOnUiThread(() -> {
+            if (destroyed) return;
             applyPatch();
             updateDiag();
         }));
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     private void scheduleEnqueued() {
@@ -201,12 +372,47 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyPatch() {
-        String js = Rules.get(this).js;
-        if (js != null && !js.isEmpty()) web.evaluateJavascript(js, null);
+        web.evaluateJavascript(PLAYER_RECT_JS, null);
+        if (!isAmdSite(web.getUrl())) {
+            playerBounds = null;
+            return;
+        }
+        Rules r = Rules.get(this);
+        StringBuilder js = new StringBuilder();
+        StringBuilder css = new StringBuilder();
+        for (String q : r.hide) {
+            if (q != null && !q.trim().isEmpty()) css.append(q.trim()).append("{display:none !important;}");
+        }
+        if (css.length() > 0) {
+            js.append("(function(){var id='amd-hide-style';var s=document.getElementById(id);")
+                    .append("if(!s){s=document.createElement('style');s.id=id;")
+                    .append("(document.head||document.documentElement).appendChild(s);}")
+                    .append("s.textContent=").append(JSONObject.quote(css.toString())).append(";})();");
+        }
+        if (r.js != null && !r.js.isEmpty()) js.append(r.js);
+        if (js.length() > 0) web.evaluateJavascript(js.toString(), null);
+    }
+
+    private final class PlayerBridge {
+        @JavascriptInterface
+        public void setRect(int left, int top, int right, int bottom) {
+            playerBounds = new int[]{left, top, right, bottom};
+        }
+    }
+
+    private static boolean isAmdSite(String u) {
+        if (u == null) return false;
+        String host = Uri.parse(u).getHost();
+        if (host == null) return false;
+        host = host.toLowerCase();
+        return host.equals("amd.online") || host.endsWith(".amd.online")
+                || host.equals("animedia.online") || host.endsWith(".animedia.online")
+                || host.equals("amedia.biz") || host.endsWith(".amedia.biz");
     }
 
     private void showTab(int t) {
         tab = t;
+        sp.edit().putInt(KEY_LAST_TAB, t).apply();
         webContainer.setVisibility(t == TAB_SITE ? View.VISIBLE : View.GONE);
         scheduleContainer.setVisibility(t == TAB_SCHEDULE ? View.VISIBLE : View.GONE);
         diagContainer.setVisibility(t == TAB_DIAG ? View.VISIBLE : View.GONE);
@@ -214,12 +420,45 @@ public class MainActivity extends AppCompatActivity {
         if (t == TAB_SCHEDULE && scheduleList.getChildCount() == 0) loadSchedule();
     }
 
+    /** Полный экран плеера: спрятать шапку и системную строку состояния. */
+    private void applyImmersive(boolean on) {
+        if (immersive == on) return; // поворот не должен повторно дёргать системные панели
+        immersive = on;
+        topBar.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) progress.setVisibility(View.GONE);
+        WindowInsetsControllerCompat c =
+                new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+        if (on) {
+            c.hide(WindowInsetsCompat.Type.systemBars());
+            c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars());
+            // Пересчитать отступ шапки после возврата из полноэкранного режима.
+            androidx.core.view.ViewCompat.requestApplyInsets(topBar);
+        }
+    }
+
+    /** Поворот обрабатывается без пересоздания Activity: только синхронный пересчёт insets и размеров. */
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (topBar != null) androidx.core.view.ViewCompat.requestApplyInsets(topBar);
+        if (fullscreenRoot != null) {
+            fullscreenRoot.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            fullscreenRoot.requestLayout();
+        }
+        if (web != null) web.evaluateJavascript(PLAYER_RECT_JS, null);
+    }
+
     private void hideFullscreen() {
         if (fullscreenView == null) return;
-        webContainer.removeView(fullscreenView);
+        fullscreenRoot.removeAllViews();
+        webContainer.removeView(fullscreenRoot);
         fullscreenView = null;
         if (fullscreenCallback != null) fullscreenCallback.onCustomViewHidden();
         fullscreenCallback = null;
+        applyImmersive(false);
     }
 
     private void goBack() {
@@ -241,11 +480,27 @@ public class MainActivity extends AppCompatActivity {
         goBack();
     }
 
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        if (fullscreenView != null) hideFullscreen();
+        if (web != null) {
+            web.removeJavascriptInterface("amdPlayer");
+            webContainer.removeView(web);
+            web.destroy();
+            web = null;
+        }
+        webGestures = null;
+        fullscreenGestures = null;
+        super.onDestroy();
+    }
+
     private void reloadRules() {
         String u = rulesUrl.getText().toString().trim();
         if (!u.isEmpty()) sp.edit().putString(Rules.KEY_RULES_URL, u).apply();
         Toast.makeText(this, "Обновляем правила…", Toast.LENGTH_SHORT).show();
         Rules.fetchAsync(this, () -> runOnUiThread(() -> {
+            if (destroyed) return;
             applyPatch();
             scheduleEnqueued();
             updateDiag();
@@ -259,7 +514,7 @@ public class MainActivity extends AppCompatActivity {
         loading.setText("Загружаем расписание…");
         loading.setTextColor(0xff9fb2cf);
         scheduleList.addView(loading);
-        Executors.newSingleThreadExecutor().execute(() -> {
+        BG.execute(() -> {
             String error = null;
             List<ScheduleParser.Anime> items = new ArrayList<>();
             try {
@@ -270,7 +525,9 @@ public class MainActivity extends AppCompatActivity {
             }
             final List<ScheduleParser.Anime> result = items;
             final String err = error;
-            runOnUiThread(() -> renderSchedule(result, err));
+            runOnUiThread(() -> {
+                if (!destroyed) renderSchedule(result, err);
+            });
         });
     }
 

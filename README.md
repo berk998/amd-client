@@ -19,7 +19,7 @@
   кнопки обновления правил, проверки сейчас и сброса состояния уведомлений.
 
 ## Быстрая правка ошибок
-Правила — JSON по адресу по умолчанию `https://files.catbox.moe/jz44ki.json` (зеркало
+Правила — JSON по адресу по умолчанию `https://files.catbox.moe/96r019.json` (зеркало
 `config/rules.json` в репозитории). GitHub не отдаёт репозиторий без авторизации, поэтому
 используется публичный файловый хост. Адрес можно заменить в Диагностике — поле «Адрес правил».
 Чтобы починить рекламу/разметку без новой сборки:
@@ -27,18 +27,20 @@
 2. В приложении: Диагностика → вставить новый URL → «Сохранить адрес и обновить правила».
 3. Если сломался парсер расписания — править `ScheduleParser.java`, нужна новая сборка.
 
-## Сборка
-- GitHub Actions: `.github/workflows/build-debug.yml` (сейчас Actions у пользователя отключён —
-  включить в настройках GitHub, потом workflow заработает как есть).
-- Локально под proot: `./build-local.sh`. Подготовка один раз:
+## Управление в плеере
+- Горизонтальный свайп по левой половине плеера — яркость, по правой — громкость;
+  появляется компактный индикатор. Работает на странице аниме и в полноэкранном режиме.
+- Поворот экрана не перезагружает страницу и не дёргает системные панели.
+
+## Тесты и сборка
+- GitHub Actions (`berk998/amd-client`): `./gradlew testDebugUnitTest assembleDebug` —
+  полный набор, включая Robolectric (нативный рантайм требует Linux x86_64).
+- Локально под proot (aarch64): `./test-local.sh` гоняет быстрые JVM-тесты,
+  `./build-local.sh` собирает debug APK. Подготовка один раз:
   1. `sdkmanager --sdk_root=/opt/android-sdk 'platforms;android-35'`
-  2. aapt2 из кэша Gradle — x86_64, поэтому нужен qemu и amd64-sysroot:
-     `mkdir -p /tmp/x86root`, распаковать `libc6` и `libgcc-s1` (amd64, Debian)
-     в `/tmp/x86root`, сделать `/lib64/ld-linux-x86-64.so.2` ссылкой на
-     `/tmp/x86root/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2`.
-  3. `aapt2-qemu/aapt2` — скрипт с `exec /usr/bin/qemu-x86_64 -L /tmp/x86root <путь к aapt2 из кэша> "$@"`,
-     либо просто передать `-Pandroid.aapt2FromMavenOverride=...`.
-  4. `debug.keystore` (в .gitignore): сгенерировать keytool, т.к. системный
+  2. `aapt2-qemu/` (в .gitignore) содержит x86_64 `aapt2-bin`, amd64-sysroot и
+     скрипт `aapt2` для qemu — не зависит от `/tmp` и кэша Gradle.
+  3. `debug.keystore` (в .gitignore): сгенерировать keytool, т.к. системный
      `~/.android/debug.keystore` старого формата не читается Java 21.
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`. Положить в `/sdcard/Download` и установить.

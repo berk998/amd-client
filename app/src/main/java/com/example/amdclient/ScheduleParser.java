@@ -20,7 +20,14 @@ public final class ScheduleParser {
         public String url(String base) {
             if (href == null) return base;
             if (href.startsWith("http")) return href;
-            return base.replaceAll("/+$", "") + (href.startsWith("/") ? href : "/" + href);
+            // Относительные ссылки на сайте отсчитываются от корня домена, а не от /raspisanie.html.
+            try {
+                java.net.URI u = new java.net.URI(base);
+                String origin = u.getScheme() + "://" + u.getAuthority();
+                return origin + (href.startsWith("/") ? href : "/" + href);
+            } catch (Exception ignored) {
+                return base.replaceAll("/+$", "") + (href.startsWith("/") ? href : "/" + href);
+            }
         }
     }
 

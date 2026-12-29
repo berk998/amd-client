@@ -42,10 +42,37 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+        }
+    }
+
+    // Один источник правил: config/rules.json попадает в APK как assets/rules.json.
+    sourceSets {
+        main {
+            assets.srcDirs += '../config'
+        }
+    }
 }
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.work:work-runtime:2.9.1'
     implementation 'org.jsoup:jsoup:1.18.3'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'androidx.test:core:1.6.1'
+    testImplementation 'org.json:json:20251224'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
+
+tasks.withType(Test).configureEach {
+    // Нативный рантайм Robolectric 4.x поддерживает только Linux x86_64.
+    // Локально под proot (aarch64) гоняем быстрые JVM-тесты; полный набор — в CI.
+    if (!['x86_64', 'amd64'].contains(System.getProperty('os.arch'))) {
+        exclude '**/robolectric/**'
+    }
 }

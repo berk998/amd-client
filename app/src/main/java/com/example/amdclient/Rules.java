@@ -6,6 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -13,12 +14,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 
 /** Блокирующие и парсинг-правила. Обновляются удалённо без пересборки APK. */
 public final class Rules {
     // Публичный файл: GitHub отдаёт репозиторий только с авторизацией, приложение её не имеет.
-    public static final String REMOTE_URL = "https://files.catbox.moe/jz44ki.json";
+    public static final String REMOTE_URL = "https://files.catbox.moe/96r019.json";
     public static final String KEY_RULES_URL = "rules_url";
 
     public static String url(Context c) {
@@ -27,18 +27,9 @@ public final class Rules {
         return (u == null || u.trim().isEmpty()) ? REMOTE_URL : u.trim();
     }
 
-    private static final String DEFAULT_JSON = "{"
-            + "\"version\":1,"
-            + "\"updated\":\"2026-12-20\","
-            + "\"block\":[\"cdn.adfinity.pro\",\"yandex.ru/ads/\",\"mc.yandex.ru\","
-            + "\"an.yandex.ru\",\"yandex.st\",\"aser.pro/ad.png\",\"ads.adfox.ru\","
-            + "\"banners.adfox.ru\",\"googleads.g.doubleclick.net\","
-            + "\"pagead2.googlesyndication.com\"],"
-            + "\"hide\":[\".amd-adfree-banner\",\".adsbox\",\".ad-container\",\".ad-banner\"],"
-            + "\"js\":\"(function(){var s=[\\\".amd-adfree-banner\\\",\\\".adsbox\\\",\\\".ad-container\\\",\\\".ad-banner\\\"];function c(){s.forEach(function(q){document.querySelectorAll(q).forEach(function(e){e.remove();});});}c();setInterval(c,2500);})();\","
-            + "\"scheduleUrl\":\"https://amd.online/raspisanie.html\","
-            + "\"pollMinutes\":15"
-            + "}";
+    private static final java.util.concurrent.ExecutorService POOL =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final int MAX_RULES_BYTES = 1024 * 1024;
 
     public int version = 1;
     public String updated = "";
@@ -47,55 +38,83 @@ public final class Rules {
     public String js = "";
     public String scheduleUrl = "https://amd.online/raspisanie.html";
     public int pollMinutes = 15;
-    public String error = "";
+    public volatile String error = "";
 
     private static Rules current;
+    private static Rules builtin;
 
     public static synchronized Rules get(Context c) {
         if (current == null) loadCached(c);
         return current;
     }
 
+    /** Встроенные правила из assets (config/rules.json, см. sourceSets в build.gradle). */
+    private static synchronized Rules builtin(Context c) {
+        if (builtin == null) {
+            try (InputStream in = c.getAssets().open("rules.json")) {
+                builtin = fromJson(new String(readAll(in), StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                builtin = new Rules();
+            }
+        }
+        return builtin;
+    }
+
     public static synchronized void loadCached(Context c) {
+        Rules base = builtin(c);
         try {
             File f = cacheFile(c);
             if (f.exists()) {
-                String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
-                current = fromJson(s);
+                String s;
+                try (InputStream in = new FileInputStream(f)) {
+                    s = new String(readAll(in), StandardCharsets.UTF_8);
+                }
+                Rules cached = fromJson(s);
+                // Встроенные правила новее кэша: не откатываться на старую версию.
+                current = cached.version >= base.version ? cached : base;
                 return;
             }
         } catch (Exception ignored) {
         }
-        try {
-            current = fromJson(DEFAULT_JSON);
-        } catch (Exception e) {
-            current = new Rules();
-        }
+        current = base;
     }
 
     public static void fetchAsync(Context c, Runnable done) {
-        Executors.newSingleThreadExecutor().execute(() -> {
+        POOL.execute(() -> {
+            HttpURLConnection con = null;
             try {
-                HttpURLConnection con = (HttpURLConnection) new URL(url(c)).openConnection();
+                URL u = new URL(url(c));
+                String proto = u.getProtocol();
+                if (!"https".equalsIgnoreCase(proto) && !"http".equalsIgnoreCase(proto)) {
+                    throw new IllegalArgumentException("Нужен адрес http(s): " + proto);
+                }
+                con = (HttpURLConnection) u.openConnection();
                 con.setConnectTimeout(10000);
                 con.setReadTimeout(10000);
+                con.setInstanceFollowRedirects(true);
                 con.setRequestProperty("User-Agent", "AMDClient/0.1");
                 int code = con.getResponseCode();
                 if (code != 200) throw new IllegalStateException("HTTP " + code);
-                InputStream in = con.getInputStream();
-                String s = new String(readAll(in), StandardCharsets.UTF_8);
-                in.close();
-                Rules parsed = fromJson(s);
-                File f = cacheFile(c);
-                try (FileOutputStream out = new FileOutputStream(f)) {
-                    out.write(s.getBytes(StandardCharsets.UTF_8));
+                String s;
+                try (InputStream in = con.getInputStream()) {
+                    s = new String(readAll(in), StandardCharsets.UTF_8);
                 }
-                synchronized (Rules.class) {
-                    current = parsed;
+                Rules parsed = fromJson(s);
+                parsed.error = "";
+                if (parsed.version >= get(c).version) {
+                    File f = cacheFile(c);
+                    try (FileOutputStream out = new FileOutputStream(f)) {
+                        out.write(s.getBytes(StandardCharsets.UTF_8));
+                    }
+                    synchronized (Rules.class) {
+                        current = parsed;
+                    }
                 }
             } catch (Exception e) {
                 Rules r = get(c);
                 r.error = e.getMessage() == null ? e.toString() : e.getMessage();
+            } finally {
+                if (con != null) con.disconnect();
             }
             if (done != null) done.run();
         });
@@ -131,7 +150,10 @@ public final class Rules {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
-        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        while ((n = in.read(buf)) != -1) {
+            out.write(buf, 0, n);
+            if (out.size() > MAX_RULES_BYTES) throw new IllegalStateException("Файл правил слишком большой");
+        }
         return out.toByteArray();
     }
 }
